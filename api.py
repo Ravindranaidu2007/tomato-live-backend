@@ -309,7 +309,27 @@ def create(
         return public(find(c, id))
 
 
-@app.post("/api/payments/webhook")
+@app.post(
+    "/api/payments/webhook",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["id", "type", "data"],
+                        "properties": {
+                            "id": {"type": "string"},
+                            "type": {"const": "payment.succeeded"},
+                            "data": Payment.model_json_schema(),
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
 async def webhook(
     request: Request, signature: Annotated[str, Header(alias="X-Signature")]
 ):

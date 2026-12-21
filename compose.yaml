@@ -1,0 +1,13 @@
+services:
+  tomato:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ENABLE_EVAL: "true"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      WEBHOOK_SECRET: whsec_aiopen_r2_test
+    volumes:
+      - orders:/data
+volumes:
+  orders:
