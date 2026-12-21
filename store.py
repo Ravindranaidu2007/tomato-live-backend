@@ -1,4 +1,9 @@
-import os, sqlite3, math, uuid, time, logging
+import logging
+import math
+import os
+import sqlite3
+import time
+import uuid
 from contextlib import contextmanager
 
 DB = os.getenv("DB_PATH", "data.db")

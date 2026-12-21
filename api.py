@@ -1,15 +1,23 @@
-import os, time, threading, asyncio, json, re, hmac
+import asyncio
+import hmac
+import json
+import os
+import re
+import threading
+import time
 from collections import deque
 from contextlib import asynccontextmanager
-from typing import Literal, Annotated
+from typing import Annotated, Literal
+
 import jwt
-from fastapi import FastAPI, Depends, Header, Request, HTTPException
-from fastapi.security import HTTPBearer
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.security import HTTPBearer
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 from starlette.exceptions import HTTPException as HTTPError
-from pydantic import BaseModel, Field, ConfigDict, ValidationError, AliasChoices
-from store import setup, worker, db, uid, load, km
+
+from store import db, km, load, setup, uid, worker
 from support import respond
 
 SECRET = os.environ["JWT_SECRET"]
@@ -433,3 +441,80 @@ def accept(id: str, offerId: str, u: User):
         c.execute("update offers set state='accepted' where offer_id=?", (offerId,))
         c.execute("delete from jobs where order_id=?", (oid,))
         return public(find(c, oid))
+
+
+def snapshot(id, u):
+    with db() as c:
+        o = find(c, id, u)
+        result = public(o) | dict(
+            rider_location=None, eta_seconds=None, rider_online=False
+        )
+        if o["status"] == "DELIVERED":
+            result["eta_seconds"] = 0
+        if not o["rider_id"] or o["status"] not in ("READY", "PICKED_UP"):
+            return result
+        r = c.execute("select * from actors where id=?", (o["rider_id"],)).fetchone()
+        if r["seen"] <= time.time() - 60:
+            return result
+        result.update(
+            rider_location=dict(lat=r["lat"], lng=r["lng"], updated_at=r["seen"]),
+            rider_online=True,
+        )
+        a, b = r["lat"], r["lng"]
+        distance = 0
+        if o["status"] == "READY":
+            p = c.execute(
+                "select * from actors where id=?", (o["restaurant_id"],)
+            ).fetchone()
+            distance = km(a, b, p["lat"], p["lng"])
+            a, b = p["lat"], p["lng"]
+        distance += km(a, b, o["lat"], o["lng"])
+        result["eta_seconds"] = round(distance * 180) + (
+            120 if o["status"] == "READY" else 0
+        )
+        return result
+
+
+@app.get("/api/orders/{id}")
+def get_order(id: str, u: User):
+    return snapshot(id, u)
+
+
+@app.get(
+    "/api/orders/{id}/track",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def track(id: str, u: User):
+    allow(u, "customer")
+    first = await asyncio.to_thread(snapshot, id, u)
+
+    async def stream():
+        previous = None
+        current = first
+        last = 0
+        while time.time() < u["exp"]:
+            if current != previous:
+                yield "data: " + json.dumps(current) + "\n\n"
+                previous = current
+                last = time.time()
+            elif time.time() - last > 12:
+                yield ": heartbeat\n\n"
+                last = time.time()
+            if current["status"] in ("CANCELLED", "DELIVERED"):
+                return
+            await asyncio.sleep(0.5)
+            current = await asyncio.to_thread(snapshot, id, u)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.post("/api/support/ask")
+def ask(x: Question, u: User):
+    allow(u, "customer")
+    limit(("ask", u["sub"]), 30)
+    return respond(x.question, lambda: snapshot(x.order_id, u))
