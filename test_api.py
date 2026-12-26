@@ -1,3 +1,4 @@
+from contextlib import closing
 import unittest, time, sqlite3, json
 from concurrent.futures import ThreadPoolExecutor
 from simulate import server, auth, near, signed
@@ -121,13 +122,13 @@ class Contract(unittest.TestCase):
         oid = self.ready()
         f = self.wait_offer(self.a)
         self.assertEqual(self.accept(self.b, f).status_code, 404)
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute("update offers set expires=expires-31")
             c.execute("update jobs set due=due-31")
         self.assertEqual(self.accept(self.a, f).status_code, 409)
         next_offer = self.wait_offer(self.b)
         self.assertEqual(next_offer["order_id"], oid)
-        with sqlite3.connect(self.path) as c:
+        with closing(sqlite3.connect(self.path)) as c, c:
             c.execute("update actors set seen=seen-61 where id=?", (self.b["id"],))
         self.assertEqual(self.accept(self.b, next_offer).status_code, 409)
         self.assertFalse(self.pending(self.far))

@@ -8,9 +8,40 @@ secret = "local-simulator"
 near = {"lat": 17.4, "lng": 78.4}
 
 
+def serve_child(port):
+    import threading
+    import uvicorn
+
+    app = uvicorn.Server(uvicorn.Config("api:app", host="127.0.0.1", port=port, access_log=False))
+
+    def wait_for_parent():
+        sys.stdin.buffer.read(1)
+        app.should_exit = True
+
+    threading.Thread(target=wait_for_parent, daemon=True).start()
+    app.run()
+
+
+@contextmanager
+def temporary_database():
+    directory = tempfile.TemporaryDirectory()
+    try:
+        yield directory.name
+    finally:
+        # Windows can briefly retain a file lock after the server exits.
+        for attempt in range(11):
+            try:
+                directory.cleanup()
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) != 32 or attempt == 10:
+                    raise
+                time.sleep(0.1 * (attempt + 1))
+
+
 @contextmanager
 def server():
-    with tempfile.TemporaryDirectory() as folder:
+    with temporary_database() as folder:
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -23,15 +54,8 @@ def server():
             ENABLE_EVAL="true",
         )
         proc = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "api:app",
-                "--port",
-                str(port),
-                "--no-access-log",
-            ],
+            [sys.executable, os.path.abspath(__file__), "--serve", str(port)],
+            stdin=subprocess.PIPE,
             env=env,
         )
         try:
@@ -46,8 +70,14 @@ def server():
                     raise RuntimeError("Server unavailable")
                 yield client, env
         finally:
-            proc.terminate()
-            proc.wait(timeout=10)
+            # EOF requests graceful shutdown, including the dispatch worker.
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise
 
 
 def auth(a):
@@ -181,6 +211,9 @@ async def run(url, n):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--serve"]:
+        serve_child(int(sys.argv[2]))
+        sys.exit(0)
     with server() as (client, _):
         asyncio.run(
             run(str(client.base_url), int(sys.argv[1]) if len(sys.argv) > 1 else 200)
