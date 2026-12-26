@@ -67,12 +67,38 @@ Use the Dockerfile on one always-on service. Mount persistent writable storage a
 
 The test secret is public and evaluation seeding issues tokens. Use synthetic data only. For real use disable seeding, replace the webhook key, add trusted account provisioning and server-side menu pricing. Actor JWTs last 24 hours. A trusted operator with the same server environment can mint an admin token locally via `python -c "from api import token; print(token('operator','admin'))"`. Never publish tokens, database files or real secrets.
 
-## Repository and walkthrough
+## Environment example
 
-The ZIP contains a Git bundle of the actual AI-assisted development commits. To restore the history, run `git clone history.bundle tomato-repo` from the extracted directory. Work in tomato-repo. Review the code, test it yourself and commit your own changes. Create an empty public GitHub repository under your existing account, remove the bundle remote with `git remote remove origin`, then add your GitHub remote and push main. Disclose AI assistance for design, implementation, tests and documentation. Explain only checks and changes you actually made.
+Set these in the host's settings before starting Uvicorn. Replace both placeholders. The public evaluation webhook value appears above. Keep the JWT key private and stable. The app reads process variables directly.
 
-Suggested three-line summary after verification
+```dotenv
+JWT_SECRET=<generate-a-random-private-key>
+WEBHOOK_SECRET=<evaluation-value-or-private-provider-key>
+ENABLE_EVAL=true
+DB_PATH=/data/tomato.db
+RADIUS_KM=5
+PORT=8000
+```
 
-1. Tomato Live manages paid orders with JWT roles and idempotent creation.
-2. A durable queue offers deliveries to nearby riders while reserving capacity and expiring late offers.
-3. Customers receive SSE tracking, updated ETAs and support answers based on live order records.
+## Test logins and feature status
+
+Use POST /api/eval/actors as shown above to obtain temporary customer, restaurant and rider credentials. Switch tokens using Swagger's Authorize button. There are no shared passwords. Admin issuance requires server access.
+
+| Feature | Implementation |
+|---|---|
+| Auth and lifecycle | JWT, ownership checks, payment gate, cancellation and idempotency |
+| Locations and dispatch | R*Tree, persistent jobs, reservations, timeout and reassignment |
+| Tracking | SSE snapshots and distance-based ETA |
+| Payments | Mock signed webhook with event deduplication |
+| Support | Local intent model, order lookup and delay classification |
+| Extras | Integration tests, moving riders and rate limits on two endpoints |
+| Remaining | Route optimization, surge-aware assignment and public load verification |
+
+See [Architecture](ARCHITECTURE.md) for the schema, diagram and design decisions.
+
+## AI usage log
+
+- 21 Dec 2026 — ChatGPT/Codex generated the initial backend, database design, tests, simulator, configuration and documentation. The initial commits are attributed to Codex.
+- 24 Dec — The participant ran the Windows demo and tests. Windows reported a locked temporary SQLite file. ChatGPT suggested explicitly closing the test connections and supplied a revised simulator with graceful shutdown and bounded cleanup retries. The participant applied the fixes and reran the checks.
+- Local evidence — Five integration tests passed. The Windows simulator recorded 300 unique deliveries with 100 riders in 30.70 seconds, with no observed duplicate assignments or capacity violations. Public infrastructure and evaluator tests may perform differently.
+- 26 Dec — ChatGPT helped with Git setup and prepared the architecture and submission documentation. No external AI service is involved in dispatch, payment verification or order state decisions.
