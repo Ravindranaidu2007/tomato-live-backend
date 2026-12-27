@@ -1,10 +1,12 @@
 # Tomato Live
 
+Live: https://tomato-live-backend-jdo0.onrender.com (API docs at /docs)
+
 A single-host delivery API with a persistent dispatch queue, signed mock payments, private live tracking and local support. Python 3.12, FastAPI, SQLite with R*Tree, PyJWT. No external AI key or database service needed.
 
 ## Try it on Windows
 
-Extract the ZIP and open the tomato-live folder in VS Code. In PowerShell run these commands from the folder containing api.py. Use Python 3.12 with SQLite R*Tree enabled.
+Clone the repo and open the folder in VS Code. In PowerShell run these commands from the folder containing api.py. Use Python 3.12 with SQLite R*Tree enabled.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -31,7 +33,7 @@ The timeout demo waits 30.2 seconds, checks the old offer returns 409 and has ri
 
 ## API recipe
 
-All paths below start with /api. Use JSON and Authorization: Bearer TOKEN for the required actor. In Swagger click Authorize and paste just the token. Replace placeholders with returned IDs. The screenshots leave some payload fields open. These are the conventions implemented here.
+All paths below start with /api. Use JSON and Authorization: Bearer TOKEN for the required actor. In Swagger click Authorize and paste just the token. Replace placeholders with returned IDs. These are the conventions implemented here.
 
 1. POST /eval/actors without authentication using `{"riders":2,"restaurants":1,"customers":1,"near":{"lat":17.4,"lng":78.4},"rider_capacity":2}`. Returned arrays contain id and token, plus capacity for riders. Restaurant and customer coordinates start at near. Riders become available on first ping.
 2. As each rider POST /riders/{id}/location with `{"lat":17.401,"lng":78.4}` every five seconds. Server receipt time determines freshness.
